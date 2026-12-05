@@ -83,7 +83,6 @@
     </div>
   </div>
 
-  <!-- Cloud Sync Setup Bar -->
   <div class="sync-bar">
     <span id="syncIndicator" class="sync-status sync-on">🟢 Cloud Live Synced</span>
     <input type="text" id="sheetWebAppUrl" placeholder="Google Apps Script Web App URL...">
@@ -228,6 +227,21 @@
   let records = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
   let activeEditId = null;
 
+  function cleanDateString(val) {
+    if (!val) return "";
+    let str = val.toString().trim().replace(/^'/, "");
+    if (str.includes("GMT")) {
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) {
+        const day = String(d.getMonth() + 1).padStart(2, "0");
+        const month = String(d.getDate()).padStart(2, "0");
+        const year = d.getFullYear();
+        return `${day}/${month}/${year}`;
+      }
+    }
+    return str;
+  }
+
   function getActiveUrl() {
     return (localStorage.getItem(URL_KEY) || DEFAULT_SHEET_URL || "").trim();
   }
@@ -285,7 +299,10 @@
       const response = await fetch(url);
       const res = await response.json();
       if (res.status === "success" && Array.isArray(res.records)) {
-        records = res.records;
+        records = res.records.map(r => ({
+          ...r,
+          receivedDate: cleanDateString(r.receivedDate)
+        }));
         localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
         renderTable();
         updateSyncIndicator(url, "ready");
@@ -348,7 +365,11 @@
 
   function syncAllRecords() {
     if (records.length === 0) return alert("Sync karne ke liye koi record nahi hai!");
-    pushToGoogleSheet([...records].reverse(), true);
+    const cleanedList = [...records].reverse().map(r => ({
+      ...r,
+      receivedDate: cleanDateString(r.receivedDate)
+    }));
+    pushToGoogleSheet(cleanedList, true);
   }
 
   function calcBalance() {
@@ -451,7 +472,7 @@
       address: document.getElementById("address").value.trim(),
       service: document.getElementById("service").value.trim(),
       refNo: document.getElementById("refNo").value.trim(),
-      receivedDate: document.getElementById("receivedDate").value.trim(),
+      receivedDate: cleanDateString(document.getElementById("receivedDate").value),
       mobile: document.getElementById("mobile").value.trim(),
       totalFee: totalFee,
       paidAmount: paidAmount,
@@ -575,12 +596,13 @@
     document.getElementById("totalDueSum").innerText = "Balance Due: ₹" + sumDue;
 
     const filtered = records.filter(r => {
+      const displayDate = cleanDateString(r.receivedDate);
       const matchesText =
         (r.applicantName || "").toLowerCase().includes(query) ||
         (r.fatherName || "").toLowerCase().includes(query) ||
         (r.refNo || "").toLowerCase().includes(query) ||
         (r.service || "").toLowerCase().includes(query) ||
-        (r.receivedDate || "").toLowerCase().includes(query) ||
+        displayDate.toLowerCase().includes(query) ||
         (r.mobile || "").toLowerCase().includes(query);
 
       const bal = Number(r.balanceAmount) || 0;
@@ -593,6 +615,7 @@
       const tFee = Number(r.totalFee) || 0;
       const pAmt = Number(r.paidAmount) || 0;
       const bAmt = Number(r.balanceAmount) || 0;
+      const displayDate = cleanDateString(r.receivedDate);
 
       const balBadge = bAmt > 0
         ? `<span class="amt-due">₹${bAmt} Due</span>`
@@ -605,7 +628,7 @@
         <td>${r.fatherName}</td>
         <td>${r.service}</td>
         <td style="font-family:monospace; font-weight:600; color:#2563eb;">${r.refNo}</td>
-        <td>${r.receivedDate}</td>
+        <td style="white-space:nowrap;">${displayDate}</td>
         <td>${r.mobile || "-"}</td>
         <td>₹${tFee}</td>
         <td class="amt-paid">₹${pAmt}</td>
@@ -629,7 +652,7 @@
       `"${(r.address || "").replace(/"/g, '""')}"`,
       `"${(r.service || "").replace(/"/g, '""')}"`,
       `"${(r.refNo || "").replace(/"/g, '""')}"`,
-      `"${(r.receivedDate || "").replace(/"/g, '""')}"`,
+      `"${cleanDateString(r.receivedDate).replace(/"/g, '""')}"`,
       `"${(r.mobile || "").replace(/"/g, '""')}"`,
       Number(r.totalFee) || 0,
       Number(r.paidAmount) || 0,
@@ -664,7 +687,10 @@
       try {
         const imported = JSON.parse(e.target.result);
         if (Array.isArray(imported)) {
-          records = imported;
+          records = imported.map(r => ({
+            ...r,
+            receivedDate: cleanDateString(r.receivedDate)
+          }));
           localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
           renderTable();
           showToast("✅ Backup restore ho gaya!", "#16a34a");
